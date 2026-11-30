@@ -1,0 +1,70 @@
+name: Apply demo source bundle
+
+on:
+  push:
+    branches: [feat/demo-storefront]
+
+permissions:
+  contents: write
+
+jobs:
+  unpack-and-verify:
+    if: contains(github.event.head_commit.message, '[source-bundle]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+      - name: Unpack project files
+        run: |
+          base64 -d games-source.tar.xz.b64 > games-source.tar.xz
+          tar -xJf games-source.tar.xz
+          rm games-source.tar.xz games-source.tar.xz.b64
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        id: install
+        continue-on-error: true
+        run: npm install --no-audit --no-fund
+      - name: Unit tests
+        id: tests
+        if: always()
+        continue-on-error: true
+        run: npm test
+      - name: TypeScript check
+        id: typecheck
+        if: always()
+        continue-on-error: true
+        run: npm run typecheck
+      - name: Lint
+        id: lint
+        if: always()
+        continue-on-error: true
+        run: npm run lint
+      - name: Production build
+        id: build
+        if: always()
+        continue-on-error: true
+        run: npm run build
+      - name: Inspect staged paths and commit source
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --name-only | grep -E '(^|/)\.env($|\.)'; then
+            echo "Environment files must never be committed."
+            exit 1
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "feat: implement Games demo storefront"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+      - name: Report verification failures
+        if: always()
+        run: |
+          if [[ "${{ steps.install.outcome }}" != "success" || "${{ steps.tests.outcome }}" != "success" || "${{ steps.typecheck.outcome }}" != "success" || "${{ steps.lint.outcome }}" != "success" || "${{ steps.build.outcome }}" != "success" ]]; then
+            echo "One or more verification steps failed. See the individual step logs."
+            exit 1
+          fi
